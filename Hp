@@ -1,0 +1,26 @@
+local RunService = game:GetService("RunService")
+local Camera = workspace.CurrentCamera
+local TARGET_FOV = 120
+
+local function lockFOV()
+    if Camera and Camera.FieldOfView ~= TARGET_hpthen
+        Camera.FieldOfView = TARGET_FOV
+    end
+end
+
+-- Forza el FOV en cada fotograma antes de renderizar
+RunService.RenderStepped:Connect(lockFOV)
+
+-- Respaldo inmediato si otro script intenta modificarlo
+if Camera then
+    Camera:GetPropertyChangedSignal("FieldOfView"):Connect(lockFOV)
+end
+
+-- Por si el juego reemplaza la cámara al morir o en cinemáticas
+workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+    Camera = workspace.CurrentCamera
+    if Camera then
+        Camera:GetPropertyChangedSignal("FieldOfView"):Connect(lockFOV)
+        lockFOV()
+    end
+end)
