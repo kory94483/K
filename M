@@ -1,0 +1,206 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local plr = Players.LocalPlayer
+
+-- CONFIGURACIÓN
+local TARGET_NAME = "" -- Nombre o DisplayName parcial (vacío = más cercano)
+local BANG_ANIM_ID = 5918726674
+local SMALL_SCALE = 0.35 -- Tamaño pequeño (0.25 - 0.5)
+
+local bangActive = false
+local smallActive = false
+local bangConn = nil
+local animTrack = nil
+local savedScales = {}
+
+local function getRoot(char)
+	return char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso"))
+end
+
+local function findTarget(query)
+	if query and query ~= "" then
+		local q = query:lower()
+		for _, v in ipairs(Players:GetPlayers()) do
+			if v ~= plr then
+				if v.Name:lower():find(q, 1, true) or v.DisplayName:lower():find(q, 1, true) then
+					return v
+				end
+			end
+		end
+	end
+
+	local myRoot = getRoot(plr.Character)
+	if not myRoot then return nil end
+
+	local closest, bestDist = nil, math.huge
+	for _, v in ipairs(Players:GetPlayers()) do
+		if v ~= plr and v.Character then
+			local r = getRoot(v.Character)
+			if r then
+				local d = (r.Position - myRoot.Position).Magnitude
+				if d < bestDist then
+					bestDist = d
+					closest = v
+				end
+			end
+		end
+	end
+	return closest
+end
+
+local function playBangAnim(char)
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+	local anim = Instance.new("Animation")
+	anim.AnimationId = "rbxassetid://" .. BANG_ANIM_ID
+	animTrack = hum:LoadAnimation(anim)
+	animTrack:Play()
+end
+
+local function stopBangAnim()
+	if animTrack then
+		animTrack:Stop()
+		animTrack:Destroy()
+		animTrack = nil
+	end
+end
+
+local function setSmallCharacter(enabled)
+	local char = plr.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not char or not hum then return end
+
+	if enabled then
+		savedScales = {}
+		for _, child in ipairs(hum:GetChildren()) do
+			if child:IsA("NumberValue") then
+				savedScales[child.Name] = child.Value
+				child.Value = math.max(0.05, child.Value * SMALL_SCALE)
+			end
+		end
+		pcall(function()
+			char:ScaleTo(SMALL_SCALE)
+		end)
+	else
+		for name, val in pairs(savedScales) do
+			local nv = hum:FindFirstChild(name)
+			if nv and nv:IsA("NumberValue") then
+				nv.Value = val
+			end
+		end
+		pcall(function()
+			char:ScaleTo(1)
+		end)
+	end
+end
+
+local function toggleBang()
+	bangActive = not bangActive
+	if bangActive then
+		local target = findTarget(TARGET_NAME)
+		if not target or not target.Character then
+			bangActive = false
+			return
+		end
+
+		playBangAnim(plr.Character)
+		bangConn = RunService.Heartbeat:Connect(function()
+			local myRoot = getRoot(plr.Character)
+			local targetRoot = getRoot(target.Character)
+			if not myRoot or not targetRoot then return end
+
+			myRoot.CFrame = targetRoot.CFrame * CFrame.new(0, 0, 1.1)
+			myRoot.AssemblyLinearVelocity = Vector3.zero
+			myRoot.AssemblyAngularVelocity = Vector3.zero
+		end)
+	else
+		if bangConn then
+			bangConn:Disconnect()
+			bangConn = nil
+		end
+		stopBangAnim()
+	end
+end
+
+-- GUI MÍNIMA: solo target + Bang + Pequeño
+local parentGui = (gethui and gethui()) or (pcall(function() return game:GetService("CoreGui") end) and game:GetService("CoreGui")) or plr:WaitForChild("PlayerGui")
+local old = parentGui:FindFirstChild("BangSmallMini")
+if old then old:Destroy() end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "BangSmallMini"
+gui.ResetOnSpawn = false
+pcall(function() gui.Parent = parentGui end)
+if not gui.Parent then
+	gui.Parent = plr:WaitForChild("PlayerGui")
+end
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.fromOffset(200, 114)
+frame.Position = UDim2.new(0.5, -100, 0.72, 0)
+frame.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Draggable = true
+frame.Parent = gui
+
+local box = Instance.new("TextBox")
+box.Size = UDim2.new(1, -12, 0, 26)
+box.Position = UDim2.fromOffset(6, 6)
+box.PlaceholderText = "Target (vacío = cercano)"
+box.Text = ""
+box.ClearTextOnFocus = false
+box.BackgroundColor3 = Color3.fromRGB(38, 38, 44)
+box.TextColor3 = Color3.new(1, 1, 1)
+box.Font = Enum.Font.Gotham
+box.TextSize = 12
+box.Parent = frame
+
+box.FocusLost:Connect(function()
+	TARGET_NAME = box.Text
+end)
+
+local bangBtn = Instance.new("TextButton")
+bangBtn.Size = UDim2.new(1, -12, 0, 34)
+bangBtn.Position = UDim2.fromOffset(6, 38)
+bangBtn.Text = "Bang: OFF"
+bangBtn.BackgroundColor3 = Color3.fromRGB(0, 200, 220)
+bangBtn.TextColor3 = Color3.new(0, 0, 0)
+bangBtn.Font = Enum.Font.GothamBold
+bangBtn.TextSize = 14
+bangBtn.Parent = frame
+
+local smallBtn = Instance.new("TextButton")
+smallBtn.Size = UDim2.new(1, -12, 0, 32)
+smallBtn.Position = UDim2.fromOffset(6, 76)
+smallBtn.Text = "Pequeño: OFF"
+smallBtn.BackgroundColor3 = Color3.fromRGB(70, 70, 80)
+smallBtn.TextColor3 = Color3.new(1, 1, 1)
+smallBtn.Font = Enum.Font.GothamBold
+smallBtn.TextSize = 13
+smallBtn.Parent = frame
+
+bangBtn.MouseButton1Click:Connect(function()
+	toggleBang()
+	bangBtn.Text = bangActive and "Bang: ON" or "Bang: OFF"
+end)
+
+smallBtn.MouseButton1Click:Connect(function()
+	smallActive = not smallActive
+	setSmallCharacter(smallActive)
+	smallBtn.Text = smallActive and "Pequeño: ON" or "Pequeño: OFF"
+end)
+
+plr.CharacterAdded:Connect(function()
+	bangActive = false
+	bangBtn.Text = "Bang: OFF"
+	if bangConn then
+		bangConn:Disconnect()
+		bangConn = nil
+	end
+	stopBangAnim()
+	if smallActive then
+		task.wait(0.6)
+		setSmallCharacter(true)
+	end
+end)
