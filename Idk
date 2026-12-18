@@ -1,0 +1,59 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local localPlayer = Players.LocalPlayer
+local OFFSET = CFrame.new(0, 0, 1.5)
+
+local currentBillboard = nil
+local lastTarget = nil
+
+local function actualizarEtiqueta(targetPlayer)
+	if currentBillboard then
+		currentBillboard:Destroy()
+		currentBillboard = nil
+	end
+
+	if not targetPlayer or not targetPlayer.Character then return end
+	local head = targetPlayer.Character:FindFirstChild("Head")
+	if not head then return end
+
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "TargetTag"
+	billboard.Size = UDim2.new(0, 100, 0, 40)
+	billboard.StudsOffset = Vector3.new(0, 3, 0)
+	billboard.AlwaysOnTop = true
+	billboard.Parent = head
+
+	local textLabel = Instance.new("TextLabel")
+	textLabel.Size = UDim2.new(1, 0, 1, 0)
+	textLabel.BackgroundTransparency = 1
+	textLabel.Text = "TARGET"
+	textLabel.TextColor3 = Color3.fromRGB(255, 0, 0)
+	textLabel.TextStrokeTransparency = 0
+	textLabel.TextScaled = true
+	textLabel.Font = Enum.Font.GothamBold
+	textLabel.Parent = billboard
+
+	currentBillboard = billboard
+end
+
+RunService.Heartbeat:Connect(function()
+	local target = _G.CurrentTarget
+
+	-- Si el target cambió, actualizamos el cartel "TARGET"
+	if target ~= lastTarget then
+		lastTarget = target
+		actualizarEtiqueta(target)
+	end
+
+	-- Si hay un target válido, nos pegamos a él
+	if target and target.Character and localPlayer.Character then
+		local myHRP = localPlayer.Character:FindFirstChild("HumanoidRootPart")
+		local targetHRP = target.Character:FindFirstChild("HumanoidRootPart")
+
+		if myHRP and targetHRP then
+			myHRP.CFrame = targetHRP.CFrame * OFFSET
+			myHRP.AssemblyLinearVelocity = Vector3.zero
+		end
+	end
+end)
