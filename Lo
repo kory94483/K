@@ -1,0 +1,179 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local plr = Players.LocalPlayer
+local mouse = plr:GetMouse()
+
+local TargetedPlayer = nil
+local BangActive = false
+local BangLoop = nil
+local CurrentAnimTrack = nil
+
+local VelocityAsset = Instance.new("BodyAngularVelocity")
+VelocityAsset.Name = "BreakVelocity"
+VelocityAsset.AngularVelocity = Vector3.new(0, 0, 0)
+VelocityAsset.MaxTorque = Vector3.new(50000, 50000, 50000)
+VelocityAsset.P = 1250
+
+local function GetRoot(player)
+	local char = player and player.Character
+	return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+local function GetPlayerFromAim()
+	local targetPart = mouse.Target
+	if not targetPart then return nil end
+
+	local model = targetPart:FindFirstAncestorOfClass("Model")
+	while model do
+		local found = Players:GetPlayerFromCharacter(model)
+		if found and found ~= plr then
+			return found
+		end
+		model = model.Parent and model.Parent:FindFirstAncestorOfClass("Model")
+	end
+	return nil
+end
+
+local function PlayBangAnim()
+	local char = plr.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+
+	local animate = char:FindFirstChild("Animate")
+	if animate then animate.Disabled = true end
+
+	for _, track in ipairs(hum:GetPlayingAnimationTracks()) do
+		track:Stop()
+	end
+
+	local anim = Instance.new("Animation")
+	anim.AnimationId = "rbxassetid://5918726674"
+	CurrentAnimTrack = hum:LoadAnimation(anim)
+	CurrentAnimTrack:Play()
+	CurrentAnimTrack.TimePosition = 0
+	CurrentAnimTrack:AdjustSpeed(1)
+end
+
+local function StopBangAnim()
+	if CurrentAnimTrack then
+		CurrentAnimTrack:Stop()
+		CurrentAnimTrack = nil
+	end
+	local char = plr.Character
+	local animate = char and char:FindFirstChild("Animate")
+	if animate then animate.Disabled = false end
+end
+
+local function StopBang()
+	BangActive = false
+	TargetedPlayer = nil
+	if BangLoop then
+		BangLoop:Disconnect()
+		BangLoop = nil
+	end
+	StopBangAnim()
+	local myRoot = GetRoot(plr)
+	if myRoot and myRoot:FindFirstChild("BreakVelocity") then
+		myRoot.BreakVelocity:Destroy()
+	end
+end
+
+-- GUI mínima: Target (lo que apuntas) + Bang
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "AimBangGui"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = game:GetService("CoreGui")
+
+local Frame = Instance.new("Frame")
+Frame.Size = UDim2.new(0, 220, 0, 108)
+Frame.Position = UDim2.new(0.5, -110, 0.5, -54)
+Frame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+Frame.BorderColor3 = Color3.fromRGB(0, 255, 255)
+Frame.Active = true
+Frame.Draggable = true
+Frame.Parent = ScreenGui
+
+local TargetLabel = Instance.new("TextLabel")
+TargetLabel.Size = UDim2.new(1, -20, 0, 32)
+TargetLabel.Position = UDim2.new(0, 10, 0, 12)
+TargetLabel.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+TargetLabel.TextColor3 = Color3.fromRGB(0, 255, 255)
+TargetLabel.Text = "Target: ninguno"
+TargetLabel.Font = Enum.Font.GothamBold
+TargetLabel.TextSize = 13
+TargetLabel.TextTruncate = Enum.TextTruncate.AtEnd
+TargetLabel.Parent = Frame
+
+local BangBtn = Instance.new("TextButton")
+BangBtn.Size = UDim2.new(1, -20, 0, 38)
+BangBtn.Position = UDim2.new(0, 10, 0, 56)
+BangBtn.BackgroundColor3 = Color3.fromRGB(0, 180, 180)
+BangBtn.TextColor3 = Color3.fromRGB(0, 0, 0)
+BangBtn.Text = "Bang: OFF"
+BangBtn.Font = Enum.Font.Oswald
+BangBtn.TextSize = 17
+BangBtn.Parent = Frame
+
+-- Actualiza el label con el jugador al que apuntas (si no está bloqueado en Bang)
+RunService.RenderStepped:Connect(function()
+	if BangActive and TargetedPlayer then
+		TargetLabel.Text = "Target: " .. TargetedPlayer.Name
+		return
+	end
+	local aimed = GetPlayerFromAim()
+	TargetLabel.Text = aimed and ("Target: " .. aimed.Name) or "Target: ninguno"
+end)
+
+local function ToggleBang()
+	if BangActive then
+		StopBang()
+		BangBtn.Text = "Bang: OFF"
+		return
+	end
+
+	local aimed = GetPlayerFromAim()
+	if not aimed then return end
+
+	TargetedPlayer = aimed
+	BangActive = true
+	BangBtn.Text = "Bang: ON"
+	PlayBangAnim()
+
+	BangLoop = RunService.Heartbeat:Connect(function()
+		if not BangActive or not TargetedPlayer or not TargetedPlayer.Parent then
+			StopBang()
+			BangBtn.Text = "Bang: OFF"
+			return
+		end
+
+		local targetRoot = GetRoot(TargetedPlayer)
+		local myRoot = GetRoot(plr)
+		if not targetRoot or not myRoot then return end
+
+		if not myRoot:FindFirstChild("BreakVelocity") then
+			local bv = VelocityAsset:Clone()
+			bv.Parent = myRoot
+		end
+
+		myRoot.CFrame = targetRoot.CFrame * CFrame.new(0, 0, 1.1)
+		myRoot.Velocity = Vector3.new(0, 0, 0)
+	end)
+end
+
+BangBtn.MouseButton1Click:Connect(ToggleBang)
+
+-- Atajo opcional: tecla [F] para activar/desactivar sobre el que apuntas
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then return end
+	if input.KeyCode == Enum.KeyCode.F then
+		ToggleBang()
+	end
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	if player == TargetedPlayer then
+		StopBang()
+		BangBtn.Text = "Bang: OFF"
+	end
+end)
