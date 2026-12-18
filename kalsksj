@@ -1,0 +1,55 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local plr = Players.LocalPlayer
+
+-- CONFIGURACIÓN
+local BANG_ANIM_ID = 5918726674
+
+local targetedPlayer = nil
+local bangActive = false
+local bangConn = nil
+local animTrack = nil
+local updatingBox = false
+
+local function getRoot(char)
+	return char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso"))
+end
+
+local function findPlayerByPrefix(query)
+	if not query or query == "" then return nil end
+	local q = query:lower()
+
+	-- 1) Coincidencia exacta por Name o DisplayName
+	for _, v in ipairs(Players:GetPlayers()) do
+		if v ~= plr and (v.Name:lower() == q or v.DisplayName:lower() == q) then
+			return v
+		end
+	end
+
+	-- 2) Iniciales / prefijo al inicio de Name o DisplayName
+	for _, v in ipairs(Players:GetPlayers()) do
+		if v ~= plr and (v.Name:lower():sub(1, #q) == q or v.DisplayName:lower():sub(1, #q) == q) then
+			return v
+		end
+	end
+
+	-- 3) Respaldo por subcadena
+	for _, v in ipairs(Players:GetPlayers()) do
+		if v ~= plr and (v.Name:lower():find(q, 1, true) or v.DisplayName:lower():find(q, 1, true)) then
+			return v
+		end
+	end
+
+	return nil
+end
+
+local function getClosestPlayer()
+	local myRoot = getRoot(plr.Character)
+	if not myRoot then return nil end
+
+	local closest, bestDist = nil, math.huge
+	for _, v in ipairs(Players:GetPlayers()) do
+		if v ~= plr and v.Character then
+			local r = getRoot(v.Character)
+			if r then
+				local d = (r.Position - myRoot.Position).Magnitude
