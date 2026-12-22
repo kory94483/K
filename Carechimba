@@ -1,0 +1,93 @@
+-- Servicios de Roblox
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local CoreGui = game:GetService("CoreGui")
+
+-- Configuración exacta de Offset según la imagen (X: 0, Y: 1.5, Z: 1)
+local OFFSET = CFrame.new(0, 1.5, 1)
+
+-- Eliminar UI anterior si se vuelve a ejecutar
+if CoreGui:FindFirstChild("TPTargetUI") then
+    CoreGui.TPTargetUI:Destroy()
+end
+
+-- Creación de la interfaz (ScreenGui)
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "TPTargetUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = CoreGui
+
+-- Diseño exacto del botón "TP To Target"
+local TPButton = Instance.new("TextButton")
+TPButton.Name = "TPButton"
+TPButton.Parent = ScreenGui
+TPButton.BackgroundColor3 = Color3.fromRGB(30, 30, 32) -- Fondo oscuro semi-transparente
+TPButton.BackgroundTransparency = 0.15
+TPButton.Position = UDim2.new(0.055, 0, 0.28, 0) -- Ubicación a la izquierda debajo del icono de Roblox
+TPButton.Size = UDim2.new(0, 128, 0, 36)
+TPButton.Font = Enum.Font.GothamBold
+TPButton.Text = "TP To Target"
+TPButton.TextColor3 = Color3.fromRGB(220, 35, 35) -- Texto rojo brillante
+TPButton.TextSize = 15
+TPButton.AutoButtonColor = true
+
+-- Bordes redondeados
+local UICorner = Instance.new("UICorner")
+UICorner.CornerRadius = UDim.new(0, 10)
+UICorner.Parent = TPButton
+
+-- Contorno/Borde sutil del botón
+local UIStroke = Instance.new("UIStroke")
+UIStroke.Color = Color3.fromRGB(50, 50, 55)
+UIStroke.Thickness = 1.5
+UIStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+UIStroke.Parent = TPButton
+
+-- Contorno sutil en el texto para mayor legibilidad
+local TextStroke = Instance.new("UIStroke")
+TextStroke.Color = Color3.fromRGB(15, 0, 0)
+TextStroke.Thickness = 1
+TextStroke.Parent = TPButton
+
+-- Función para encontrar al jugador vivo más cercano
+local function GetClosestPlayer()
+    local closestPlayer = nil
+    local shortestDistance = math.huge
+    local myChar = LocalPlayer.Character
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+
+    if not myRoot then return nil end
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character then
+            local targetRoot = player.Character:FindFirstChild("HumanoidRootPart")
+            local targetHum = player.Character:FindFirstChildOfClass("Humanoid")
+
+            -- Verificar que esté vivo
+            if targetRoot and targetHum and targetHum.Health > 0 then
+                local distance = (myRoot.Position - targetRoot.Position).Magnitude
+                if distance < shortestDistance then
+                    shortestDistance = distance
+                    closestPlayer = player
+                end
+            end
+        end
+    end
+
+    return closestPlayer
+end
+
+-- Acción al presionar el botón (Insta TP con Offset)
+TPButton.MouseButton1Click:Connect(function()
+    local target = GetClosestPlayer()
+    local myChar = LocalPlayer.Character
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+
+    if target and target.Character and myRoot then
+        local targetRoot = target.Character:FindFirstChild("HumanoidRootPart")
+        if targetRoot then
+            -- Teletransporta relativo a la rotación del objetivo con Offset (0, 1.5, 1)
+            myRoot.CFrame = targetRoot.CFrame * OFFSET
+        end
+    end
+end)
