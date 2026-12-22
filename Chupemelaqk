@@ -1,0 +1,159 @@
+-- Servicios de Roblox
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+local CoreGui = game:GetService("CoreGui")
+
+-- Configuración exacta de Offset (X: 0, Y: 1.5, Z: 1)
+local OFFSET = CFrame.new(0, 1.5, 1)
+
+-- Colores de estado
+local COLOR_OFF = Color3.fromRGB(220, 35, 35) -- Rojo normal (Desactivado)
+local COLOR_ON = Color3.fromRGB(45, 220, 75)   -- Verde brillante (Activo)
+
+-- Estado del TP
+local isActive = false
+
+-- Eliminar UI anterior si se vuelve a ejecutar
+if CoreGui:FindFirstChild("TPTargetUI") then
+    CoreGui.TPTargetUI:Destroy()
+end
+
+-- Creación de la interfaz (ScreenGui)
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "TPTargetUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = CoreGui
+
+-- Diseño del botón "TP To Target"
+local TPButton = Instance.new("TextButton")
+TPButton.Name = "TPButton"
+TPButton.Parent = ScreenGui
+TPButton.BackgroundColor3 = Color3.fromRGB(30, 30, 32)
+TPButton.BackgroundTransparency = 0.15
+TPButton.Position = UDim2.new(0.055, 0, 0.28, 0)
+TPButton.Size = UDim2.new(0, 128, 0, 36)
+TPButton.Font = Enum.Font.GothamBold
+TPButton.Text = "TP To Target"
+TPButton.TextColor3 = COLOR_OFF
+TPButton.TextSize = 15
+TPButton.AutoButtonColor = false
+
+-- Bordes redondeados
+local UICorner = Instance.new("UICorner")
+UICorner.CornerRadius = UDim.new(0, 10)
+UICorner.Parent = TPButton
+
+-- Contorno del botón
+local UIStroke = Instance.new("UIStroke")
+UIStroke.Color = Color3.fromRGB(50, 50, 55)
+UIStroke.Thickness = 1.5
+UIStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+UIStroke.Parent = TPButton
+
+-- Contorno sutil en el texto
+local TextStroke = Instance.new("UIStroke")
+TextStroke.Color = Color3.fromRGB(15, 0, 0)
+TextStroke.Thickness = 1
+TextStroke.Parent = TPButton
+
+-- Sistema para arrastrar el botón (compatible con móvil y PC)
+local dragging = false
+local dragInput, dragStart, startPos
+local moved = false
+
+TPButton.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        moved = false
+        dragStart = input.Position
+        startPos = TPButton.Position
+
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end)
+
+TPButton.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if input == dragInput and dragging then
+        local delta = input.Position - dragStart
+        -- Si se mueve más de 6 píxeles, se considera arrastre y no clic
+        if delta.Magnitude > 6 then
+            moved = true
+        end
+        TPButton.Position = UDim2.new(
+            startPos.X.Scale,
+            startPos.X.Offset + delta.X,
+            startPos.Y.Scale,
+            startPos.Y.Offset + delta.Y
+        )
+    end
+end)
+
+-- Función para encontrar al jugador vivo más cercano
+local function GetClosestPlayer()
+    local closestPlayer = nil
+    local shortestDistance = math.huge
+    local myChar = LocalPlayer.Character
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+
+    if not myRoot then return nil end
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character then
+            local targetRoot = player.Character:FindFirstChild("HumanoidRootPart")
+            local targetHum = player.Character:FindFirstChildOfClass("Humanoid")
+
+            if targetRoot and targetHum and targetHum.Health > 0 then
+                local distance = (myRoot.Position - targetRoot.Position).Magnitude
+                if distance < shortestDistance then
+                    shortestDistance = distance
+                    closestPlayer = player
+                end
+            end
+        end
+    end
+
+    return closestPlayer
+end
+
+-- Activar / Desactivar al tocar (solo si no se estaba arrastrando)
+TPButton.MouseButton1Click:Connect(function()
+    if moved then return end
+
+    isActive = not isActive
+
+    if isActive then
+        TPButton.TextColor3 = COLOR_ON
+        UIStroke.Color = COLOR_ON
+    else
+        TPButton.TextColor3 = COLOR_OFF
+        UIStroke.Color = Color3.fromRGB(50, 50, 55)
+    end
+end)
+
+-- Bucle continuo mientras esté activo (verde)
+RunService.Heartbeat:Connect(function()
+    if not isActive then return end
+
+    local target = GetClosestPlayer()
+    local myChar = LocalPlayer.Character
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+
+    if target and target.Character and myRoot then
+        local targetRoot = target.Character:FindFirstChild("HumanoidRootPart")
+        if targetRoot then
+            myRoot.CFrame = targetRoot.CFrame * OFFSET
+        end
+    end
+end)
