@@ -1,0 +1,225 @@
+-- Servicios de Roblox
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+local CoreGui = game:GetService("CoreGui")
+
+-- Configuración exacta de Offset (X: 0, Y: 1.5, Z: 1)
+local OFFSET = CFrame.new(0, 1.5, 1)
+
+-- Colores de estado
+local COLOR_OFF = Color3.fromRGB(220, 35, 35)   -- Rojo (Desactivado)
+local COLOR_ON = Color3.fromRGB(45, 220, 75)    -- Verde (Activo)
+local COLOR_LOCKED = Color3.fromRGB(255, 170, 0) -- Naranja/Amarillo (Bloqueado)
+local COLOR_UNLOCKED = Color3.fromRGB(220, 220, 225) -- Blanco/Gris (Desbloqueado)
+
+-- Estados
+local isActive = false
+local isLocked = false
+local lockedTarget = nil
+
+-- Eliminar UI anterior si existe
+if CoreGui:FindFirstChild("TPTargetUI") then
+    CoreGui.TPTargetUI:Destroy()
+end
+
+-- Creación de la interfaz (ScreenGui)
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "TPTargetUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = CoreGui
+
+-- 1. BOTÓN PRINCIPAL: "TP To Target"
+local TPButton = Instance.new("TextButton")
+TPButton.Name = "TPButton"
+TPButton.Parent = ScreenGui
+TPButton.BackgroundColor3 = Color3.fromRGB(30, 30, 32)
+TPButton.BackgroundTransparency = 0.15
+TPButton.Position = UDim2.new(0.055, 0, 0.28, 0)
+TPButton.Size = UDim2.new(0, 128, 0, 36)
+TPButton.Font = Enum.Font.GothamBold
+TPButton.Text = "TP To Target"
+TPButton.TextColor3 = COLOR_OFF
+TPButton.TextSize = 15
+TPButton.AutoButtonColor = false
+
+local UICorner = Instance.new("UICorner")
+UICorner.CornerRadius = UDim.new(0, 10)
+UICorner.Parent = TPButton
+
+local UIStroke = Instance.new("UIStroke")
+UIStroke.Color = Color3.fromRGB(50, 50, 55)
+UIStroke.Thickness = 1.5
+UIStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+UIStroke.Parent = TPButton
+
+local TextStroke = Instance.new("UIStroke")
+TextStroke.Color = Color3.fromRGB(15, 0, 0)
+TextStroke.Thickness = 1
+TextStroke.Parent = TPButton
+
+-- 2. BOTÓN PEQUEÑO DE CRUZ (BLOQUEAR POSICIÓN)
+local LockButton = Instance.new("TextButton")
+LockButton.Name = "LockButton"
+LockButton.Parent = ScreenGui
+LockButton.BackgroundColor3 = Color3.fromRGB(30, 30, 32)
+LockButton.BackgroundTransparency = 0.15
+LockButton.Position = UDim2.new(0.055, 134, 0.28, 4) -- Justo al lado del botón principal
+LockButton.Size = UDim2.new(0, 28, 0, 28)
+LockButton.Font = Enum.Font.GothamBold
+LockButton.Text = "✛" -- Símbolo de cruz pequeña
+LockButton.TextColor3 = COLOR_UNLOCKED
+LockButton.TextSize = 18
+LockButton.AutoButtonColor = false
+
+local LockCorner = Instance.new("UICorner")
+LockCorner.CornerRadius = UDim.new(0, 8)
+LockCorner.Parent = LockButton
+
+local LockStroke = Instance.new("UIStroke")
+LockStroke.Color = Color3.fromRGB(50, 50, 55)
+LockStroke.Thickness = 1.5
+LockStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+LockStroke.Parent = LockButton
+
+-- Función reutilizable para hacer botones arrastrables
+local function MakeDraggable(button, canDragCheck)
+    local dragging = false
+    local dragInput, dragStart, startPos
+    local moved = false
+
+    button.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            if canDragCheck and not canDragCheck() then return end
+            dragging = true
+            moved = false
+            dragStart = input.Position
+            startPos = button.Position
+
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
+        end
+    end)
+
+    button.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if input == dragInput and dragging then
+            if canDragCheck and not canDragCheck() then
+                dragging = false
+                return
+            end
+            local delta = input.Position - dragStart
+            if delta.Magnitude > 6 then
+                moved = true
+            end
+            button.Position = UDim2.new(
+                startPos.X.Scale,
+                startPos.X.Offset + delta.X,
+                startPos.Y.Scale,
+                startPos.Y.Offset + delta.Y
+            )
+        end
+    end)
+
+    return function() return moved end
+end
+
+-- El TPButton solo se mueve si NO está bloqueado
+local tpWasMoved = MakeDraggable(TPButton, function() return not isLocked end)
+-- La cruz siempre se puede mover
+local lockWasMoved = MakeDraggable(LockButton, nil)
+
+-- Acción de la cruz (Bloquear / Desbloquear el lugar del TPButton)
+LockButton.MouseButton1Click:Connect(function()
+    if lockWasMoved() then return end
+
+    isLocked = not isLocked
+    if isLocked then
+        LockButton.TextColor3 = COLOR_LOCKED
+        LockStroke.Color = COLOR_LOCKED
+    else
+        LockButton.TextColor3 = COLOR_UNLOCKED
+        LockStroke.Color = Color3.fromRGB(50, 50, 55)
+    end
+end)
+
+-- Función para encontrar al jugador vivo más cercano (solo para fijar el target inicial)
+local function GetClosestPlayer()
+    local closestPlayer = nil
+    local shortestDistance = math.huge
+    local myChar = LocalPlayer.Character
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+
+    if not myRoot then return nil end
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character then
+            local targetRoot = player.Character:FindFirstChild("HumanoidRootPart")
+            local targetHum = player.Character:FindFirstChildOfClass("Humanoid")
+
+            if targetRoot and targetHum and targetHum.Health > 0 then
+                local distance = (myRoot.Position - targetRoot.Position).Magnitude
+                if distance < shortestDistance then
+                    shortestDistance = distance
+                    closestPlayer = player
+                end
+            end
+        end
+    end
+
+    return closestPlayer
+end
+
+-- Función para resetear el botón a desactivado
+local function DisableTP()
+    isActive = false
+    lockedTarget = nil
+    TPButton.TextColor3 = COLOR_OFF
+    UIStroke.Color = Color3.fromRGB(50, 50, 55)
+end
+
+-- Activar / Desactivar TP To Target
+TPButton.MouseButton1Click:Connect(function()
+    if tpWasMoved() then return end
+
+    if isActive then
+        DisableTP()
+    else
+        local target = GetClosestPlayer()
+        if target then
+            lockedTarget = target
+            isActive = true
+            TPButton.TextColor3 = COLOR_ON
+            UIStroke.Color = COLOR_ON
+        end
+    end
+end)
+
+-- Bucle continuo pegado directamente al target fijado
+RunService.Heartbeat:Connect(function()
+    if not isActive or not lockedTarget then return end
+
+    local myChar = LocalPlayer.Character
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+
+    local targetChar = lockedTarget.Character
+    local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+    local targetHum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+
+    -- Verificar que el target siga en el juego y vivo
+    if lockedTarget.Parent == Players and targetRoot and targetHum and targetHum.Health > 0 and myRoot then
+        myRoot.CFrame = targetRoot.CFrame * OFFSET
+    else
+        -- Si muere o se va, se desactiva automáticamente
+        DisableTP()
+    end
+end)
